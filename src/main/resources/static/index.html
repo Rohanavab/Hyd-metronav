@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Hyderabad Metro Navigator</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .card {
+            background: white;
+            padding: 40px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            width: 500px;
+        }
+        h1 { color: #1a237e; margin-bottom: 8px; font-size: 24px; }
+        p.sub { color: #666; margin-bottom: 28px; font-size: 14px; }
+        label { font-size: 13px; color: #444; font-weight: 600; }
+        select {
+            width: 100%;
+            padding: 10px 14px;
+            margin: 8px 0 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 15px;
+            background: #fafafa;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #1a237e;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        button:hover { background: #283593; }
+        #result { margin-top: 24px; }
+        .route-box { border-radius: 10px; padding: 16px; background: #f8f9ff; border: 1px solid #e0e0e0; }
+        .route-box h3 { color: #1a237e; margin-bottom: 16px; }
+        .segment { display: flex; align-items: stretch; margin-bottom: 0; }
+        .line-col { display: flex; flex-direction: column; align-items: center; width: 24px; margin-right: 12px; }
+        .dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 2px solid white; box-shadow: 0 0 0 2px currentColor; }
+        .connector { flex: 1; width: 4px; min-height: 24px; }
+        .station-name { font-size: 14px; color: #333; padding: 2px 0 20px 0; font-weight: 500; }
+        .interchange-badge {
+            font-size: 10px;
+            background: #fff3e0;
+            color: #e65100;
+            border: 1px solid #ffb74d;
+            border-radius: 4px;
+            padding: 1px 6px;
+            margin-left: 8px;
+            font-weight: 600;
+        }
+        .line-badge {
+            font-size: 10px;
+            color: white;
+            border-radius: 4px;
+            padding: 1px 7px;
+            margin-left: 8px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+        .info {
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid #e0e0e0;
+            font-size: 13px;
+            color: #555;
+            display: flex;
+            gap: 24px;
+        }
+        .info span { font-weight: 700; color: #1a237e; }
+        .legend { display: flex; gap: 16px; margin-bottom: 20px; font-size: 12px; }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .error { color: red; margin-top: 12px; font-size: 14px; }
+
+        .RED { color: #e53935; }
+        .BLUE { color: #1e88e5; }
+        .GREEN { color: #43a047; }
+        .bg-RED { background: #e53935; }
+        .bg-BLUE { background: #1e88e5; }
+        .bg-GREEN { background: #43a047; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>🚇 Hyderabad Metro Navigator</h1>
+    <p class="sub">Find the shortest route between any two stations</p>
+
+    <div class="legend">
+        <div class="legend-item"><div class="legend-dot bg-RED"></div> Red Line</div>
+        <div class="legend-item"><div class="legend-dot bg-BLUE"></div> Blue Line</div>
+        <div class="legend-item"><div class="legend-dot bg-GREEN"></div> Green Line</div>
+    </div>
+
+    <label>From Station</label>
+    <select id="from"></select>
+
+    <label>To Station</label>
+    <select id="to"></select>
+
+    <button onclick="findRoute()">Find Route</button>
+
+    <div id="result"></div>
+</div>
+
+<script>
+    async function loadStations() {
+        const res = await fetch('/api/metro/stations');
+        const stations = await res.json();
+        const from = document.getElementById('from');
+        const to = document.getElementById('to');
+        stations.forEach(s => {
+            from.innerHTML += `<option value="${s}">${s}</option>`;
+            to.innerHTML += `<option value="${s}">${s}</option>`;
+        });
+        to.selectedIndex = 1;
+    }
+
+    async function findRoute() {
+        const from = document.getElementById('from').value;
+        const to = document.getElementById('to').value;
+        const resultDiv = document.getElementById('result');
+
+        if (from === to) {
+            resultDiv.innerHTML = '<p class="error">Please select different stations.</p>';
+            return;
+        }
+
+        resultDiv.innerHTML = '<p style="color:#666;margin-top:16px">Finding route...</p>';
+
+        const res = await fetch(`/api/metro/route?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+        const data = await res.json();
+
+        if (data.error) {
+            resultDiv.innerHTML = `<p class="error">${data.error}</p>`;
+            return;
+        }
+
+        const path = data.path;
+        const segments = data.segments;
+
+        // Find interchange stations (where line changes)
+        const interchanges = new Set();
+        for (let i = 1; i < segments.length; i++) {
+            if (segments[i].line !== segments[i-1].line) {
+                interchanges.add(segments[i].from);
+            }
+        }
+
+        let html = '<div class="route-box"><h3>🗺️ Route Found</h3>';
+
+        path.forEach((station, i) => {
+            const isLast = i === path.size - 1;
+            const currentLine = i < segments.length ? segments[i].line : segments[segments.length - 1].line;
+            const nextLine = i + 1 < segments.length ? segments[i + 1].line : null;
+            const segLine = i < segments.length ? segments[i].line : segments[segments.length - 1].line;
+            const isInterchange = interchanges.has(station);
+
+            const dotColor = `bg-${segLine}`;
+            const connectorColor = nextLine ? `bg-${nextLine}` : `bg-${segLine}`;
+
+            html += `<div class="segment">
+                <div class="line-col">
+                    <div class="dot ${dotColor}" style="background:${getColor(segLine)}"></div>
+                    ${i < path.length - 1 ? `<div class="connector" style="background:${getColor(segments[i].line)}"></div>` : ''}
+                </div>
+                <div class="station-name">
+                    ${station}
+                    ${isInterchange ? '<span class="interchange-badge">INTERCHANGE</span>' : ''}
+                    ${i < segments.length ? `<span class="line-badge" style="background:${getColor(segments[i].line)}">${segments[i].line}</span>` : ''}
+                </div>
+            </div>`;
+        });
+
+        html += `<div class="info">
+            <div>Stops: <span>${data.stops}</span></div>
+            <div>Distance: <span>${data.totalDistance}</span></div>
+        </div></div>`;
+
+        resultDiv.innerHTML = html;
+    }
+
+    function getColor(line) {
+        const colors = { RED: '#e53935', BLUE: '#1e88e5', GREEN: '#43a047' };
+        return colors[line] || '#888';
+    }
+
+    loadStations();
+</script>
+</body>
+</html>
